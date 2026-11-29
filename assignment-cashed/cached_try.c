@@ -23,6 +23,13 @@ predicate entries(struct entry *e) =
     entries(next);
 @*/
 
+/*@
+predicate new_entry(struct entry *e) =
+  e->key |-> ?key &*& e->value |-> ?value &*& e->next |-> 0 &*&
+  malloc_block_entry(e) &*&
+  string_buffer(key, _) &*& string_buffer(value, _);
+@*/
+
 struct dict {
   struct mutex *mutex;
   int bucketCount;
@@ -106,11 +113,15 @@ void get_entry_visitor(struct entry **pentry, void *data)
 }
 
 void insert_entry_visitor(struct entry **pentry, void *data)
+//@ requires *pentry |-> ?e &*& entries(e) &*& *((struct entry **)data) |-> ?ne &*& ne != 0 &*& new_entry(ne);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& *((struct entry **)data) |-> ?ne2 &*& (ne2 == 0 ? true : new_entry(ne2));
 {
   struct entry **pnewEntry = data;
   if (*pentry == 0) {
     *pentry = *pnewEntry;
     *pnewEntry = 0;
+    //@ open new_entry(ne);
+    //@ close entries(ne);
   }
 }
 
@@ -121,14 +132,19 @@ struct compare_and_set_spec {
 };
 
 void compare_and_set_entry_visitor(struct entry **pentry, void *data)
+//@ requires *pentry |-> ?e &*& entries(e) &*& ((struct compare_and_set_spec *)data)->old_value |-> ?o &*& ((struct compare_and_set_spec *)data)->new_value |-> ?n &*& ((struct compare_and_set_spec *)data)->success |-> _ &*& string_buffer(o, _) &*& string_buffer(n, _);
+//@ ensures *pentry |-> e &*& entries(e) &*& ((struct compare_and_set_spec *)data)->old_value |-> o &*& ((struct compare_and_set_spec *)data)->new_value |-> n &*& ((struct compare_and_set_spec *)data)->success |-> ?s &*& string_buffer(o, _) &*& (s ? true : string_buffer(n, _));
 {
   struct compare_and_set_spec *spec = data;
+  //@ if (e != 0) open entries(e);
   if (*pentry == 0 || !string_buffer_equals((*pentry)->value, spec->old_value)) {
     spec->success = false;
+    //@ if (e != 0) close entries(e);
   } else {
     string_buffer_dispose((*pentry)->value);
     (*pentry)->value = spec->new_value;
     spec->success = true;
+    //@ close entries(e);
   }
 }
 
@@ -138,10 +154,14 @@ struct remove_spec {
 };
 
 void remove_entry_visitor(struct entry **pentry, void *data)
+//@ requires *pentry |-> ?e &*& entries(e) &*& ((struct remove_spec *)data)->value |-> ?v &*& ((struct remove_spec *)data)->success |-> _ &*& string_buffer(v, _);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& ((struct remove_spec *)data)->value |-> v &*& ((struct remove_spec *)data)->success |-> _ &*& string_buffer(v, _);
 {
   struct remove_spec *spec = data;
+  //@ if (e != 0) open entries(e);
   if (*pentry == 0 || !string_buffer_equals((*pentry)->value, spec->value)) {
     spec->success = false;
+    //@ if (e != 0) close entries(e);
   } else {
     string_buffer_dispose((*pentry)->key);
     string_buffer_dispose((*pentry)->value);
