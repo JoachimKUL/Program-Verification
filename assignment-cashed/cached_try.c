@@ -92,10 +92,14 @@ void dict_visit_entry(struct dict *dict, struct string_buffer *key, entry_visito
 }
 
 void get_entry_visitor(struct entry **pentry, void *data)
+//@ requires *pentry |-> ?e &*& entries(e) &*& *((struct string_buffer **)data) |-> _;
+//@ ensures *pentry |-> e &*& entries(e) &*& *((struct string_buffer **)data) |-> ?v &*& (v == 0 ? true : string_buffer(v, _));
 {
   struct string_buffer **pvalue = data;
   if (*pentry != 0) {
+    //@ open entries(e);
     *pvalue = string_buffer_copy((*pentry)->value);
+    //@ close entries(e);
   } else {
     *pvalue = 0;
   }
