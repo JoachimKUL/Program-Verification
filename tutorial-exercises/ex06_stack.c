@@ -55,17 +55,22 @@ int stack_pop(struct stack *stack)
     int result = head->value;
     stack->head = head->next;
     free(head);
-    //@ close nodes(n, count - 1);
     //@ close stack(stack, count - 1);
     return result;
 }
 
 void stack_dispose(struct stack *stack)
+    //@ requires stack(stack, 0);
+    //@ ensures true;
 {
+    //@ open stack(stack, 0);
+    //@ open nodes(_, _);
     free(stack);
 }
 
 int main()
+//@ requires true;
+    //@ ensures true;
 {
     struct stack *s = create_stack();
     stack_push(s, 10);
