@@ -49,3 +49,18 @@ This fits the recursion: after `open entries(e)`, `&e->next` is again "a slot + 
 ## Decision 5: what a connection thread owns [SKETCH]
 `thread_run_data(handle_connection)(c)` = the connection fields + `malloc_block_connection(c)` (freed at l.145) + `socket_input_stream` + `socket_output_stream` + `[_]dict(d)`.
 Tested in a small example: `//@ : thread_run` on handle_connection works without changing C code, and the predicate_family_instance can follow the function.
+
+## Decision 1b: a new entry that is not in a list yet (the `new_entry` predicate) [DONE, step 2b]
+
+```c
+predicate new_entry(struct entry *e) =
+  e->key |-> ?key &*& e->value |-> ?value &*& e->next |-> 0 &*&
+  malloc_block_entry(e) &*&
+  string_buffer(key, _) &*& string_buffer(value, _);
+```
+
+- Describes the entry that `handle_connection` builds for `insert` (l.192-198): its own key copy, the value, `next = 0`, from malloc.
+- Same chunks as one layer of `entries`, except that `next` is fixed to `0` and there is no "rest of the list".
+- `next |-> 0` is what makes the insert work: when the entry goes into an empty slot (which holds `entries(0)`), that old empty list becomes the new entry's tail, so `close entries(ne)` succeeds.
+- If the key already exists, the entry is handed back unchanged and `handle_connection` disposes it (l.203-206), which needs exactly these chunks.
+- `ne != 0` is a separate fact in the visitor's `requires`, not inside the predicate: facts hidden inside a closed predicate are invisible, and the visitor's `ensures` needs to know `ne != 0` to pick the right branch of `ne2 == 0 ? true : new_entry(ne2)`.
