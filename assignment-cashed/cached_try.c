@@ -13,7 +13,7 @@ struct entry {
 };
 
 /*@
-predicate entries(struct entry *e) =
+predicate entries(struct entry *e;) =
   e == 0 ?
     true
   :
@@ -76,9 +76,18 @@ unsigned hash_of_string_buffer(struct string_buffer *buf)
   return result;
 }
 
+/*@
+predicate_family entry_visitor_pre(void *visitor)(void *data);
+predicate_family entry_visitor_post(void *visitor)(void *data);
+@*/
+
 typedef void entry_visitor(struct entry **pentry, void *data);
+//@ requires *pentry |-> ?e &*& entries(e) &*& entry_visitor_pre(this)(data);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& entry_visitor_post(this)(data);
 
 void entries_visit_entry(struct entry **pentry, struct string_buffer *key, entry_visitor *visitor, void *visitorData)
+//@ requires *pentry |-> ?e &*& entries(e) &*& [?f]string_buffer(key, ?kcs) &*& is_entry_visitor(visitor) == true &*& entry_visitor_pre(visitor)(visitorData);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& [f]string_buffer(key, kcs) &*& entry_visitor_post(visitor)(visitorData);
 {
   if (*pentry == 0 || string_buffer_equals((*pentry)->key, key))
     visitor(pentry, visitorData);
@@ -98,10 +107,11 @@ void dict_visit_entry(struct dict *dict, struct string_buffer *key, entry_visito
   mutex_release(dict->mutex);
 }
 
-void get_entry_visitor(struct entry **pentry, void *data)
-//@ requires *pentry |-> ?e &*& entries(e) &*& *((struct string_buffer **)data) |-> _;
-//@ ensures *pentry |-> e &*& entries(e) &*& *((struct string_buffer **)data) |-> ?v &*& (v == 0 ? true : string_buffer(v, _));
+void get_entry_visitor(struct entry **pentry, void *data) //@ : entry_visitor
+//@ requires *pentry |-> ?e &*& entries(e) &*& entry_visitor_pre(get_entry_visitor)(data);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& entry_visitor_post(get_entry_visitor)(data);
 {
+  //@ open entry_visitor_pre(get_entry_visitor)(data);
   struct string_buffer **pvalue = data;
   if (*pentry != 0) {
     //@ open entries(e);
@@ -110,20 +120,38 @@ void get_entry_visitor(struct entry **pentry, void *data)
   } else {
     *pvalue = 0;
   }
+  //@ close entry_visitor_post(get_entry_visitor)(data);
 }
 
-void insert_entry_visitor(struct entry **pentry, void *data)
-//@ requires *pentry |-> ?e &*& entries(e) &*& *((struct entry **)data) |-> ?ne &*& ne != 0 &*& new_entry(ne);
-//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& *((struct entry **)data) |-> ?ne2 &*& (ne2 == 0 ? true : new_entry(ne2));
+/*@
+predicate_family_instance entry_visitor_pre(get_entry_visitor)(void *data) =
+  *((struct string_buffer **)data) |-> _;
+predicate_family_instance entry_visitor_post(get_entry_visitor)(void *data) =
+  *((struct string_buffer **)data) |-> ?v &*& (v == 0 ? true : string_buffer(v, _));
+@*/
+
+void insert_entry_visitor(struct entry **pentry, void *data) //@ : entry_visitor
+//@ requires *pentry |-> ?e &*& entries(e) &*& entry_visitor_pre(insert_entry_visitor)(data);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& entry_visitor_post(insert_entry_visitor)(data);
 {
+  //@ open entry_visitor_pre(insert_entry_visitor)(data);
   struct entry **pnewEntry = data;
+  //@ assert *pnewEntry |-> ?ne;
   if (*pentry == 0) {
     *pentry = *pnewEntry;
     *pnewEntry = 0;
     //@ open new_entry(ne);
     //@ close entries(ne);
   }
+  //@ close entry_visitor_post(insert_entry_visitor)(data);
 }
+
+/*@
+predicate_family_instance entry_visitor_pre(insert_entry_visitor)(void *data) =
+  *((struct entry **)data) |-> ?ne &*& ne != 0 &*& new_entry(ne);
+predicate_family_instance entry_visitor_post(insert_entry_visitor)(void *data) =
+  *((struct entry **)data) |-> ?ne2 &*& (ne2 == 0 ? true : new_entry(ne2));
+@*/
 
 struct compare_and_set_spec {
   struct string_buffer *old_value;
@@ -131,10 +159,11 @@ struct compare_and_set_spec {
   bool success;
 };
 
-void compare_and_set_entry_visitor(struct entry **pentry, void *data)
-//@ requires *pentry |-> ?e &*& entries(e) &*& ((struct compare_and_set_spec *)data)->old_value |-> ?o &*& ((struct compare_and_set_spec *)data)->new_value |-> ?n &*& ((struct compare_and_set_spec *)data)->success |-> _ &*& string_buffer(o, _) &*& string_buffer(n, _);
-//@ ensures *pentry |-> e &*& entries(e) &*& ((struct compare_and_set_spec *)data)->old_value |-> o &*& ((struct compare_and_set_spec *)data)->new_value |-> n &*& ((struct compare_and_set_spec *)data)->success |-> ?s &*& string_buffer(o, _) &*& (s ? true : string_buffer(n, _));
+void compare_and_set_entry_visitor(struct entry **pentry, void *data) //@ : entry_visitor
+//@ requires *pentry |-> ?e &*& entries(e) &*& entry_visitor_pre(compare_and_set_entry_visitor)(data);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& entry_visitor_post(compare_and_set_entry_visitor)(data);
 {
+  //@ open entry_visitor_pre(compare_and_set_entry_visitor)(data);
   struct compare_and_set_spec *spec = data;
   //@ if (e != 0) open entries(e);
   if (*pentry == 0 || !string_buffer_equals((*pentry)->value, spec->old_value)) {
@@ -146,17 +175,32 @@ void compare_and_set_entry_visitor(struct entry **pentry, void *data)
     spec->success = true;
     //@ close entries(e);
   }
+  //@ close entry_visitor_post(compare_and_set_entry_visitor)(data);
 }
+
+/*@
+predicate_family_instance entry_visitor_pre(compare_and_set_entry_visitor)(void *data) =
+  ((struct compare_and_set_spec *)data)->old_value |-> ?o &*&
+  ((struct compare_and_set_spec *)data)->new_value |-> ?n &*&
+  ((struct compare_and_set_spec *)data)->success |-> _ &*&
+  string_buffer(o, _) &*& string_buffer(n, _);
+predicate_family_instance entry_visitor_post(compare_and_set_entry_visitor)(void *data) =
+  ((struct compare_and_set_spec *)data)->old_value |-> ?o &*&
+  ((struct compare_and_set_spec *)data)->new_value |-> ?n &*&
+  ((struct compare_and_set_spec *)data)->success |-> ?s &*&
+  string_buffer(o, _) &*& (s ? true : string_buffer(n, _));
+@*/
 
 struct remove_spec {
   struct string_buffer *value;
   bool success;
 };
 
-void remove_entry_visitor(struct entry **pentry, void *data)
-//@ requires *pentry |-> ?e &*& entries(e) &*& ((struct remove_spec *)data)->value |-> ?v &*& ((struct remove_spec *)data)->success |-> _ &*& string_buffer(v, _);
-//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& ((struct remove_spec *)data)->value |-> v &*& ((struct remove_spec *)data)->success |-> _ &*& string_buffer(v, _);
+void remove_entry_visitor(struct entry **pentry, void *data) //@ : entry_visitor
+//@ requires *pentry |-> ?e &*& entries(e) &*& entry_visitor_pre(remove_entry_visitor)(data);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& entry_visitor_post(remove_entry_visitor)(data);
 {
+  //@ open entry_visitor_pre(remove_entry_visitor)(data);
   struct remove_spec *spec = data;
   //@ if (e != 0) open entries(e);
   if (*pentry == 0 || !string_buffer_equals((*pentry)->value, spec->value)) {
@@ -170,7 +214,19 @@ void remove_entry_visitor(struct entry **pentry, void *data)
     *pentry = next;
     spec->success = true;
   }
+  //@ close entry_visitor_post(remove_entry_visitor)(data);
 }
+
+/*@
+predicate_family_instance entry_visitor_pre(remove_entry_visitor)(void *data) =
+  ((struct remove_spec *)data)->value |-> ?v &*&
+  ((struct remove_spec *)data)->success |-> _ &*&
+  string_buffer(v, _);
+predicate_family_instance entry_visitor_post(remove_entry_visitor)(void *data) =
+  ((struct remove_spec *)data)->value |-> ?v &*&
+  ((struct remove_spec *)data)->success |-> _ &*&
+  string_buffer(v, _);
+@*/
 
 struct connection {
   struct dict *dict;

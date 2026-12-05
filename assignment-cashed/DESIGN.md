@@ -64,3 +64,26 @@ predicate new_entry(struct entry *e) =
 - `next |-> 0` is what makes the insert work: when the entry goes into an empty slot (which holds `entries(0)`), that old empty list becomes the new entry's tail, so `close entries(ne)` succeeds.
 - If the key already exists, the entry is handed back unchanged and `handle_connection` disposes it (l.203-206), which needs exactly these chunks.
 - `ne != 0` is a separate fact in the visitor's `requires`, not inside the predicate: facts hidden inside a closed predicate are invisible, and the visitor's `ensures` needs to know `ne != 0` to pick the right branch of `ne2 == 0 ? true : new_entry(ne2)`.
+
+## Decision 4 (implemented, step 3): one contract for all four visitors
+
+```c
+predicate_family entry_visitor_pre(void *visitor)(void *data);
+predicate_family entry_visitor_post(void *visitor)(void *data);
+
+typedef void entry_visitor(struct entry **pentry, void *data);
+//@ requires *pentry |-> ?e &*& entries(e) &*& entry_visitor_pre(this)(data);
+//@ ensures *pentry |-> ?e2 &*& entries(e2) &*& entry_visitor_post(this)(data);
+```
+
+- `entries_visit_entry` calls `visitor(...)` through a function pointer, so it can only rely on the **type's** contract.
+- The shared part (slot + list, possibly a different list afterwards) is written out; the part that differs per visitor (what `data` points to) is a **predicate family**: one name, one definition per visitor (`predicate_family_instance entry_visitor_pre(get_entry_visitor)(void *data) = ...`). `this` = the function being called.
+- Each visitor is marked `//@ : entry_visitor`; VeriFast checks its contract against the type's. Inside, it opens its own `pre` instance at the start and closes its `post` instance at the end.
+- `entries_visit_entry` requires `is_entry_visitor(visitor) == true` (proof that the pointer really points to an `entry_visitor`) and passes `entry_visitor_pre(visitor)(visitorData)` through untouched: it never needs to know what is inside.
+
+## Decision 1c: `entries` is a precise predicate (`;`)
+
+`predicate entries(struct entry *e;) = ...`
+
+- Needed for `entries_visit_entry`: its `if` condition reads `(*pentry)->key` (so the list must be open), and the then-branch is one statement without braces, `visitor(pentry, visitorData);` (so there is no place to write `close` before the call without changing C code; a ghost statement there becomes the body of the `if`: parse error).
+- With `;`, VeriFast may **auto-open** `entries(e)` when it needs a chunk from inside it, and **auto-close** it when a call needs `entries(e)` (tutorial §21–22). `entries_visit_entry` then needs no open/close at all.
