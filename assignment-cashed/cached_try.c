@@ -36,7 +36,38 @@ struct dict {
   struct entry **buckets;
 };
 
+/*@
+predicate buckets(struct entry **b, int n; list<struct entry *> es) =
+  n == 0 ?
+    es == nil
+  :
+    0 < n &*& *b |-> ?e &*& entries(e) &*& buckets(b + 1, n - 1, ?es0) &*& es == cons(e, es0);
+
+lemma void buckets_join(struct entry **b)
+  requires buckets(b, ?n1, ?xs) &*& buckets(b + n1, ?n2, ?ys);
+  ensures buckets(b, n1 + n2, append(xs, ys));
+{
+  open buckets(b, n1, xs);
+  open buckets(b + n1, n2, ys);
+  close buckets(b + n1, n2, ys);
+  if (n1 != 0) {
+    buckets_join(b + 1);
+    close buckets(b, n1 + n2, append(xs, ys));
+  }
+}
+
+predicate_ctor dict_inv(struct entry **buckets, int n)() =
+  buckets(buckets, n, _);
+
+predicate dict(struct dict *d) =
+  d->mutex |-> ?m &*& d->bucketCount |-> ?n &*& d->buckets |-> ?b &*&
+  malloc_block_dict(d) &*& malloc_block_pointers(b, n) &*& 0 < n &*&
+  mutex(m, dict_inv(b, n));
+@*/
+
 struct dict *create_dict(int initialBucketCount)
+//@ requires 0 < initialBucketCount;
+//@ ensures dict(result);
 {
   if (UINTPTR_MAX / sizeof(struct entry *) <= (size_t)initialBucketCount)
     abort();
@@ -46,17 +77,26 @@ struct dict *create_dict(int initialBucketCount)
   struct entry **buckets = malloc(initialBucketCount * sizeof(struct entry *));
   if (buckets == 0)
     abort();
+  //@ close buckets(buckets, 0, nil);
   for (int i = 0; i < initialBucketCount; i++)
+  //@ invariant 0 <= i &*& i <= initialBucketCount &*& buckets(buckets, i, ?es) &*& buckets[i..initialBucketCount] |-> _;
   {
     buckets[i] = 0;
+    //@ close buckets(buckets + i + 1, 0, nil);
+    //@ close entries(0);
+    //@ close buckets(buckets + i, 1, cons((struct entry *)0, nil));
+    //@ buckets_join(buckets);
   }
   struct dict *result = malloc(sizeof(struct dict));
   if (result == 0)
     abort();
   result->bucketCount = initialBucketCount;
   result->buckets = buckets;
+  //@ close dict_inv(buckets, initialBucketCount)();
+  //@ close create_mutex_ghost_arg(dict_inv(buckets, initialBucketCount));
   struct mutex *mutex = create_mutex();
   result->mutex = mutex;
+  //@ close dict(result);
   return result;
 }
     
